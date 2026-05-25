@@ -1,0 +1,6 @@
+dist/
+.vscode/
+.sconsign.dblite
+*.pyc
+__pycache__/
+.ufbt/
