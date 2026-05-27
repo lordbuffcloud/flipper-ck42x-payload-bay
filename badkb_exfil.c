@@ -21,8 +21,11 @@
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include "payloadbay_cli_launcher.h"
 
 #define TAG "PayloadBay"
+#define PAYLOADBAY_CLI_LAUNCHER_PATH EXT_PATH("ck42x-payloads/payloadbay-launcher.txt")
+#define PAYLOADBAY_CLI_TEMP_PATH EXT_PATH("apps_data/badkb_exfil/cli_launcher.txt")
 #define MAX_PAYLOAD_PATH 256
 #define MAX_PAYLOAD_LABEL 64
 #define DEFAULT_PAYLOAD_DIR EXT_PATH("ck42x-payloads")
@@ -32,11 +35,17 @@
 #define HID_KEY_DELAY_MS 8
 
 typedef enum {
-    PayloadBayMenuLoadPayload = 0,
-    PayloadBayMenuInject = 1,
-    PayloadBayMenuExfilDisk = 2,
-    PayloadBayMenuLabNotes = 3,
+    PayloadBayMenuCli = 0,
+    PayloadBayMenuLoadPayload = 1,
+    PayloadBayMenuInject = 2,
+    PayloadBayMenuExfilDisk = 3,
+    PayloadBayMenuLabNotes = 4,
 } PayloadBayMenuItem;
+
+typedef struct {
+    bool ok;
+    bool storage_handoff;
+} PayloadBayInjectResult;
 
 static const uint8_t payload_bay_payload_icon_10x10[] = {
     0x7e, 0x00, 0x42, 0x00, 0x5a, 0x00, 0x42, 0x00, 0x5a, 0x00,
@@ -212,22 +221,30 @@ static bool payload_bay_read_line(File* file, char* line, size_t line_size) {
     return pos > 0;
 }
 
-static bool payload_bay_execute_payload_file(const char* path) {
+static PayloadBayInjectResult payload_bay_execute_payload_file(const char* path) {
+    PayloadBayInjectResult result = {false, false};
     Storage* storage = furi_record_open(RECORD_STORAGE);
     File* file = storage_file_alloc(storage);
-    bool ok = storage_file_open(file, path, FSAM_READ, FSOM_OPEN_EXISTING);
+    bool opened = storage_file_open(file, path, FSAM_READ, FSOM_OPEN_EXISTING);
 
-    if(ok) {
+    if(opened) {
         FuriHalUsbInterface* previous_usb = furi_hal_usb_get_config();
-        ok = furi_hal_usb_set_config(&usb_hid, NULL);
-        if(ok) {
+        result.ok = furi_hal_usb_set_config(&usb_hid, NULL);
+        if(result.ok) {
             furi_delay_ms(900);
             char line[PAYLOAD_LINE_MAX];
             while(payload_bay_read_line(file, line, sizeof(line))) {
                 payload_bay_trim_line(line);
-                if(line[0] == '\0' || payload_bay_starts_with(line, "REM")) {
+                if(line[0] == '\0') {
                     continue;
-                } else if(payload_bay_starts_with(line, "DELAY ")) {
+                }
+                if(payload_bay_starts_with(line, "REM")) {
+                    if(strstr(line, "STORAGE-HANDOFF") != NULL) {
+                        result.storage_handoff = true;
+                    }
+                    continue;
+                }
+                if(payload_bay_starts_with(line, "DELAY ")) {
                     uint32_t delay_ms = (uint32_t)strtoul(line + 6, NULL, 10);
                     if(delay_ms > 60000) delay_ms = 60000;
                     furi_delay_ms(delay_ms);
@@ -248,7 +265,42 @@ static bool payload_bay_execute_payload_file(const char* path) {
     storage_file_close(file);
     storage_file_free(file);
     furi_record_close(RECORD_STORAGE);
+    return result;
+}
+
+static bool payload_bay_write_text_file(const char* payload, const char* path) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    storage_common_mkdir(storage, EXT_PATH("apps_data/badkb_exfil"));
+    File* file = storage_file_alloc(storage);
+    bool ok = storage_file_open(file, path, FSAM_WRITE, FSOM_CREATE_ALWAYS);
+
+    if(ok) {
+        size_t len = strlen(payload);
+        ok = storage_file_write(file, payload, len) == len;
+        storage_file_close(file);
+    }
+
+    storage_file_free(file);
+    furi_record_close(RECORD_STORAGE);
     return ok;
+}
+
+static bool payload_bay_prepare_cli_launcher_path(char* path, size_t path_size) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    bool exists = storage_file_exists(storage, PAYLOADBAY_CLI_LAUNCHER_PATH);
+    furi_record_close(RECORD_STORAGE);
+
+    if(exists) {
+        strlcpy(path, PAYLOADBAY_CLI_LAUNCHER_PATH, path_size);
+        return true;
+    }
+
+    if(!payload_bay_write_text_file(PAYLOADBAY_CLI_LAUNCHER, PAYLOADBAY_CLI_TEMP_PATH)) {
+        return false;
+    }
+
+    strlcpy(path, PAYLOADBAY_CLI_TEMP_PATH, path_size);
+    return true;
 }
 
 static void payload_bay_queue_loader(PayloadBayApp* app, const char* appid, const char* args) {
@@ -322,7 +374,7 @@ static void payload_bay_select_payload(PayloadBayApp* app) {
     if(dialog_file_browser_show(dialogs, result_path, browser_path, &options)) {
         strlcpy(app->payload_path, furi_string_get_cstr(result_path), sizeof(app->payload_path));
         FURI_LOG_I(TAG, "Selected payload: %s", app->payload_path);
-        submenu_change_item_label(app->submenu, PayloadBayMenuInject, "2 Inject Loaded");
+        submenu_change_item_label(app->submenu, PayloadBayMenuInject, "3 Inject Loaded");
         payload_bay_select_next_step(app, PayloadBayMenuInject);
         payload_bay_show_popup(app, "Payload Ready", "Inject is selected\npress OK next.");
     }
@@ -344,14 +396,16 @@ static void payload_bay_show_notes(PayloadBayApp* app) {
         AlignTop,
         "CK42X Payload Bay\n"
         "AUTHORIZED SYSTEMS ONLY\n\n"
-        "1. Load Payload opens\n"
+        "1 PayloadBay CLI opens the\n"
+        "   host PayloadBay TUI.\n"
+        "2 Load Payload opens\n"
         "   /ext/ck42x-payloads/\n"
-        "2. Inject uses built-in\n"
-        "   HID, no BadKB ABI.\n"
-        "3. Exfil Disk opens\n"
-        "   the Payload Bay disk\n"
-        "   image for artifact\n"
-        "   write-back.\n\n"
+        "3 Inject runs the selected\n"
+        "   .txt via built-in HID.\n"
+        "   STORAGE-HANDOFF payloads\n"
+        "   auto-open Exfil Disk.\n"
+        "4 Exfil Disk exposes\n"
+        "   scripts/ on PAYLOADBAY.\n\n"
         "AUTHORIZED LABS ONLY.",
         false);
     payload_bay_switch_to_view(app, PayloadBayViewWidget);
@@ -360,7 +414,21 @@ static void payload_bay_show_notes(PayloadBayApp* app) {
 static void payload_bay_submenu_callback(void* context, uint32_t index) {
     PayloadBayApp* app = context;
 
-    if(index == PayloadBayMenuLoadPayload) {
+    if(index == PayloadBayMenuCli) {
+        char launcher_path[MAX_PAYLOAD_PATH];
+        if(!payload_bay_prepare_cli_launcher_path(launcher_path, sizeof(launcher_path))) {
+            payload_bay_show_popup(app, "CLI error", "Could not stage\nlauncher payload.");
+            return;
+        }
+        payload_bay_show_popup(app, "PayloadBay CLI", "Opening host TUI on\nauthorized lab PC.");
+        furi_delay_ms(900);
+        PayloadBayInjectResult result = payload_bay_execute_payload_file(launcher_path);
+        if(result.ok) {
+            payload_bay_show_popup(app, "CLI sent", "Host should open\nPayloadBay TUI.");
+        } else {
+            payload_bay_show_popup(app, "CLI failed", "Could not inject\nlauncher payload.");
+        }
+    } else if(index == PayloadBayMenuLoadPayload) {
         payload_bay_select_payload(app);
     } else if(index == PayloadBayMenuInject) {
         if(app->payload_path[0] == '\0') {
@@ -369,12 +437,16 @@ static void payload_bay_submenu_callback(void* context, uint32_t index) {
         } else {
             payload_bay_show_popup(app, "Injecting", "Stay on authorized\nlab computer.");
             furi_delay_ms(900);
-            bool ok = payload_bay_execute_payload_file(app->payload_path);
-            if(ok) {
-                submenu_change_item_label(app->submenu, PayloadBayMenuInject, "2 Inject Again");
-                payload_bay_show_popup(app, "Injected", "Switching to Exfil Disk...");
-                furi_delay_ms(2000);
-                payload_bay_queue_loader(app, MASS_STORAGE_FAP_PATH, MASS_STORAGE_IMAGE_PATH);
+            PayloadBayInjectResult result = payload_bay_execute_payload_file(app->payload_path);
+            if(result.ok) {
+                submenu_change_item_label(app->submenu, PayloadBayMenuInject, "3 Inject Again");
+                if(result.storage_handoff) {
+                    payload_bay_show_popup(app, "Injected", "Switching to Exfil Disk...");
+                    furi_delay_ms(2000);
+                    payload_bay_queue_loader(app, MASS_STORAGE_FAP_PATH, MASS_STORAGE_IMAGE_PATH);
+                } else {
+                    payload_bay_show_popup(app, "Injected", "Payload finished on\nauthorized lab host.");
+                }
             } else {
                 payload_bay_select_next_step(app, PayloadBayMenuInject);
                 payload_bay_show_popup(app, "Run failed", "Could not open file\nor USB HID locked.");
@@ -415,9 +487,10 @@ static PayloadBayApp* payload_bay_app_alloc(void) {
     view_dispatcher_set_navigation_event_callback(app->view_dispatcher, payload_bay_navigation_callback);
 
     submenu_set_header(app->submenu, "CK42X Payload Bay");
-    submenu_add_item(app->submenu, "1 Load Payload", PayloadBayMenuLoadPayload, payload_bay_submenu_callback, app);
-    submenu_add_item(app->submenu, "2 Inject", PayloadBayMenuInject, payload_bay_submenu_callback, app);
-    submenu_add_item(app->submenu, "3 Exfil Disk", PayloadBayMenuExfilDisk, payload_bay_submenu_callback, app);
+    submenu_add_item(app->submenu, "1 PayloadBay CLI", PayloadBayMenuCli, payload_bay_submenu_callback, app);
+    submenu_add_item(app->submenu, "2 Load Payload", PayloadBayMenuLoadPayload, payload_bay_submenu_callback, app);
+    submenu_add_item(app->submenu, "3 Inject", PayloadBayMenuInject, payload_bay_submenu_callback, app);
+    submenu_add_item(app->submenu, "4 Exfil Disk", PayloadBayMenuExfilDisk, payload_bay_submenu_callback, app);
     submenu_add_item(app->submenu, "Lab Notes", PayloadBayMenuLabNotes, payload_bay_submenu_callback, app);
     view_dispatcher_add_view(app->view_dispatcher, PayloadBayViewSubmenu, submenu_get_view(app->submenu));
 

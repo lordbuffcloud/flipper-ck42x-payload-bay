@@ -10,8 +10,8 @@ App(
     stack_size=4 * 1024,
     fap_category="USB",
     fap_icon="payload_bay_icon.png",
-    fap_version="0.6",
+    fap_version="0.7",
     fap_author="CK42X",
-    fap_description="Authorized USB payload training launcher for Flipper Zero.",
+    fap_description="PayloadBay CLI, lab payload inject, and STORAGE-HANDOFF Exfil Disk for authorized training.",
     fap_weburl="https://www.ck42x.com/payload-bay",
 )
