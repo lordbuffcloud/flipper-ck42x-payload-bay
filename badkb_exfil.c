@@ -31,6 +31,13 @@
 #define PAYLOAD_LINE_MAX 384
 #define HID_KEY_DELAY_MS 8
 
+typedef enum {
+    PayloadBayMenuLoadPayload = 0,
+    PayloadBayMenuInject = 1,
+    PayloadBayMenuExfilDisk = 2,
+    PayloadBayMenuLabNotes = 3,
+} PayloadBayMenuItem;
+
 static const uint8_t payload_bay_payload_icon_10x10[] = {
     0x7e, 0x00, 0x42, 0x00, 0x5a, 0x00, 0x42, 0x00, 0x5a, 0x00,
     0x42, 0x00, 0x7e, 0x00, 0x18, 0x00, 0x3c, 0x00, 0x18, 0x00,
@@ -108,6 +115,10 @@ static void payload_bay_show_popup(PayloadBayApp* app, const char* header, const
     popup_set_timeout(app->popup, 2500);
     popup_enable_timeout(app->popup);
     payload_bay_switch_to_view(app, PayloadBayViewPopup);
+}
+
+static void payload_bay_select_next_step(PayloadBayApp* app, PayloadBayMenuItem item) {
+    submenu_set_selected_item(app->submenu, item);
 }
 
 static bool payload_bay_starts_with(const char* text, const char* prefix) {
@@ -311,7 +322,9 @@ static void payload_bay_select_payload(PayloadBayApp* app) {
     if(dialog_file_browser_show(dialogs, result_path, browser_path, &options)) {
         strlcpy(app->payload_path, furi_string_get_cstr(result_path), sizeof(app->payload_path));
         FURI_LOG_I(TAG, "Selected payload: %s", app->payload_path);
-        payload_bay_show_popup(app, "Payload Loaded,", "press back\nto inject");
+        submenu_change_item_label(app->submenu, PayloadBayMenuInject, "2 Inject Loaded");
+        payload_bay_select_next_step(app, PayloadBayMenuInject);
+        payload_bay_show_popup(app, "Payload Ready", "Inject is selected\npress OK next.");
     }
 
     furi_string_free(browser_path);
@@ -335,7 +348,7 @@ static void payload_bay_show_notes(PayloadBayApp* app) {
         "   /ext/ck42x-payloads/\n"
         "2. Inject uses built-in\n"
         "   HID, no BadKB ABI.\n"
-        "3. Mass Storage opens\n"
+        "3. Exfil Disk opens\n"
         "   the Payload Bay disk\n"
         "   image for artifact\n"
         "   write-back.\n\n"
@@ -347,20 +360,29 @@ static void payload_bay_show_notes(PayloadBayApp* app) {
 static void payload_bay_submenu_callback(void* context, uint32_t index) {
     PayloadBayApp* app = context;
 
-    if(index == 0) {
+    if(index == PayloadBayMenuLoadPayload) {
         payload_bay_select_payload(app);
-    } else if(index == 1) {
+    } else if(index == PayloadBayMenuInject) {
         if(app->payload_path[0] == '\0') {
+            payload_bay_select_next_step(app, PayloadBayMenuLoadPayload);
             payload_bay_show_popup(app, "No payload", "Load a .txt lab\npayload first.");
         } else {
             payload_bay_show_popup(app, "Injecting", "Stay on authorized\nlab computer.");
             furi_delay_ms(900);
             bool ok = payload_bay_execute_payload_file(app->payload_path);
-            payload_bay_show_popup(app, ok ? "Injected" : "Run failed", ok ? "Open Mass Storage\nwhen script asks." : "Could not open file\nor USB HID locked.");
+            if(ok) {
+                submenu_change_item_label(app->submenu, PayloadBayMenuInject, "2 Inject Again");
+                payload_bay_show_popup(app, "Injected", "Switching to Exfil Disk...");
+                furi_delay_ms(2000);
+                payload_bay_queue_loader(app, MASS_STORAGE_FAP_PATH, MASS_STORAGE_IMAGE_PATH);
+            } else {
+                payload_bay_select_next_step(app, PayloadBayMenuInject);
+                payload_bay_show_popup(app, "Run failed", "Could not open file\nor USB HID locked.");
+            }
         }
-    } else if(index == 2) {
+    } else if(index == PayloadBayMenuExfilDisk) {
         payload_bay_queue_loader(app, MASS_STORAGE_FAP_PATH, MASS_STORAGE_IMAGE_PATH);
-    } else if(index == 3) {
+    } else if(index == PayloadBayMenuLabNotes) {
         payload_bay_show_notes(app);
     }
 }
@@ -393,10 +415,10 @@ static PayloadBayApp* payload_bay_app_alloc(void) {
     view_dispatcher_set_navigation_event_callback(app->view_dispatcher, payload_bay_navigation_callback);
 
     submenu_set_header(app->submenu, "CK42X Payload Bay");
-    submenu_add_item(app->submenu, "1 Load Payload", 0, payload_bay_submenu_callback, app);
-    submenu_add_item(app->submenu, "2 Inject", 1, payload_bay_submenu_callback, app);
-    submenu_add_item(app->submenu, "3 Mass Storage", 2, payload_bay_submenu_callback, app);
-    submenu_add_item(app->submenu, "Lab Notes", 3, payload_bay_submenu_callback, app);
+    submenu_add_item(app->submenu, "1 Load Payload", PayloadBayMenuLoadPayload, payload_bay_submenu_callback, app);
+    submenu_add_item(app->submenu, "2 Inject", PayloadBayMenuInject, payload_bay_submenu_callback, app);
+    submenu_add_item(app->submenu, "3 Exfil Disk", PayloadBayMenuExfilDisk, payload_bay_submenu_callback, app);
+    submenu_add_item(app->submenu, "Lab Notes", PayloadBayMenuLabNotes, payload_bay_submenu_callback, app);
     view_dispatcher_add_view(app->view_dispatcher, PayloadBayViewSubmenu, submenu_get_view(app->submenu));
 
     popup_set_callback(app->popup, payload_bay_popup_callback);
