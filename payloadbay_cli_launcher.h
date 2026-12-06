@@ -1,6 +1,10 @@
 #pragma once
 
-/* Embedded fallback when /ext/ck42x-payloads/payloadbay-launcher.txt is not on SD yet. */
+/* ⬡ CK42X · ck42x.com
+ * payload bay cli launcher: embedded fallback HID script when the SD payload file is missing
+ * gold on black. sting once.
+ */
+/* SEE: fallback script used when /ext/ck42x-payloads/payloadbay-launcher.txt is missing on SD */
 static const char PAYLOADBAY_CLI_LAUNCHER[] =
     "REM CK42X PayloadBay CLI Launcher v2\n"
     "REM AUTHORIZED SYSTEMS ONLY\n"
