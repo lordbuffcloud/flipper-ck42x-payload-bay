@@ -1,12 +1,9 @@
-/*
- * CK42X Payload Bay
- * Authorized BadUSB-to-storage training launcher for Flipper Zero.
- *
- * This app does not bypass Flipper firmware USB-mode limits. It provides a
- * small on-device launcher/briefing flow: choose a lab payload, run it with
- * the built-in HID runner, then open the bundled Mass Storage companion when
- * the exercise needs mass-storage transfer.
+/* ⬡ CK42X · ck42x.com
+ * payload bay: authorized Flipper Zero launcher for selected .txt lab payloads
+ * gold on black. sting once.
  */
+
+/* SAFETY: does not bypass Flipper firmware USB-mode limits */
 
 #include <furi.h>
 #include <gui/gui.h>
@@ -185,6 +182,7 @@ static void payload_bay_type_string(const char* text) {
 }
 
 static void payload_bay_press_combo(char* command) {
+    /* SAFETY: unknown token strings are silently dropped without raising execution faults */
     uint16_t combo = HID_KEYBOARD_NONE;
     char* cursor = command;
 
@@ -207,6 +205,7 @@ static void payload_bay_press_combo(char* command) {
 }
 
 static bool payload_bay_read_line(File* file, char* line, size_t line_size) {
+    /* INVARIANT: PAYLOAD_LINE_MAX 384 limits input buffer; lines exceeding buffer length split across reads */
     size_t pos = 0;
     char c = '\0';
 
@@ -222,6 +221,7 @@ static bool payload_bay_read_line(File* file, char* line, size_t line_size) {
 }
 
 static PayloadBayInjectResult payload_bay_execute_payload_file(const char* path) {
+    /* WHY: switches USB interface to HID, waits 900ms for host enumeration, and asserts state restore */
     PayloadBayInjectResult result = {false, false};
     Storage* storage = furi_record_open(RECORD_STORAGE);
     File* file = storage_file_alloc(storage);
@@ -304,8 +304,7 @@ static bool payload_bay_prepare_cli_launcher_path(char* path, size_t path_size) 
 }
 
 static void payload_bay_queue_loader(PayloadBayApp* app, const char* appid, const char* args) {
-    /* The Loader refuses to start another app while Payload Bay is still running.
-       Queue the target, then exit this FAP so the Loader can open Bad USB or Storage next. */
+    /* WHY: Loader refuses to start another app while Payload Bay is still running; queue target and exit */
     Loader* loader = furi_record_open(RECORD_LOADER);
     loader_enqueue_launch(loader, appid, args, LoaderDeferredLaunchFlagGui);
     furi_record_close(RECORD_LOADER);
@@ -329,6 +328,7 @@ static bool payload_bay_file_browser_load_item(
     void* context,
     uint8_t** icon,
     FuriString* item_name) {
+    /* WHY: enforces .txt suffix and transforms underscores/hyphens into spaces for submenu display */
     UNUSED(context);
 
     const char* path_cstr = furi_string_get_cstr(path);

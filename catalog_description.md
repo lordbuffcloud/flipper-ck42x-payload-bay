@@ -1,9 +1,9 @@
 # CK42X Payload Bay
 
-CK42X Payload Bay is an authorized USB payload training launcher for Flipper Zero.
+CK42X Payload Bay: authorized Flipper Zero USB payload lab launcher.
 
-It loads a selected text lab payload from the /ext/ck42x-payloads folder, runs it through a small built-in HID keyboard runner, and can open a Mass Storage companion image for artifact write-back when the lab requires it.
+Loads a reviewed text payload from `/ext/ck42x-payloads`, runs it via HID keyboard, and can open a Mass Storage image for artifact workflows.
 
-The app does not include payload files. Payloads must be reviewed and copied separately by the operator.
+Payload files are not included. Payloads must be reviewed and copied by the operator.
 
 Use only on systems you own or have written permission to test.

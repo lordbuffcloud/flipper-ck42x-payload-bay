@@ -1,15 +1,13 @@
 # CK42X Payload Bay
 
-CK42X Payload Bay is an authorized Flipper Zero training launcher for USB payload labs.
-
-The app gives the operator a small on-device menu for four actions:
+CK42X Payload Bay: Flipper Zero USB payload lab launcher.
 
 - load one `.txt` payload from `/ext/ck42x-payloads`
 - inject the selected file through the built-in HID runner
 - open a Mass Storage companion app with `/ext/apps_data/mass_storage/payloadbay.img`
 - read the on-device lab notes and authorization boundary
 
-Payload Bay does not ship with payload `.txt` files. The companion CK42X browser page is responsible for installing the FAP, creating the payload directory, and installing the Mass Storage companion/disk image. Payload files are selected separately from their own review pages or copied manually by the operator.
+Payload Bay does not ship with payload `.txt` files. The CK42X browser page installs the FAP, creates the payload directory, and installs the Mass Storage companion/disk image. Payload files come from their own review pages or are copied manually by the operator.
 
 ## Safety boundary
 
